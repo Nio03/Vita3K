@@ -17,6 +17,8 @@
 
 #include <module/module.h>
 
+#include <cstring>
+
 #include <dialog/state.h>
 #include <dialog/types.h>
 #include <emuenv/app_util.h>
@@ -99,9 +101,42 @@ EXPORT(int, sceCameraImportDialogTerm) {
     return UNIMPLEMENTED();
 }
 
+// An NP EULA (terms of use) dialog with no name in the NID databases. Uncharted: Fight for Fortune
+// opens it before its online modes (Init, then GetStatus, GetResult and Term, or Abort) and counts the
+// EULA as accepted only when word 2 of the result (the accepted EULA version) is not 0. Init's param
+// holds the version accepted before at offset 0x5C. The dialog is accepted at once.
+static uint32_t eula_dialog_version = 0;
+
+EXPORT(int, sceCommonDialog_33626E2C, const uint8_t *param) {
+    uint32_t version = 0;
+    if (param)
+        memcpy(&version, param + 0x5C, sizeof(version));
+    eula_dialog_version = version ? version : 1;
+    LOG_INFO("EULA dialog: accepted version {} (previously {})", eula_dialog_version, version);
+    return 0;
+}
+
+EXPORT(int, sceCommonDialog_B55CF0E3) {
+    STUBBED("EULA dialog abort");
+    return 0;
+}
+
 EXPORT(int, sceCommonDialog_B7D4C911) {
     STUBBED("Return 2");
     return 2;
+}
+
+EXPORT(int, sceCommonDialog_BEBAEF25) {
+    STUBBED("EULA dialog term");
+    return 0;
+}
+
+EXPORT(int, sceCommonDialog_D1858A78, int32_t *result) {
+    if (!result)
+        return SCE_COMMON_DIALOG_ERROR_NULL;
+    result[0] = 0; // SCE_COMMON_DIALOG_RESULT_OK
+    result[2] = static_cast<int32_t>(eula_dialog_version);
+    return 0;
 }
 
 EXPORT(int, sceCommonDialogGetWorkerThreadId) {
