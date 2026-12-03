@@ -2547,6 +2547,20 @@ QGroupBox[flat=&quot;true&quot;]::title {
                      </property>
                     </widget>
                    </item>
+                   <item>
+                    <widget class="QLabel" name="label_np_server">
+                     <property name="text">
+                      <string>NP Server</string>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QLineEdit" name="np_server">
+                     <property name="placeholderText">
+                      <string>host:port (empty = offline)</string>
+                     </property>
+                    </widget>
+                   </item>
                   </layout>
                  </widget>
                 </item>
