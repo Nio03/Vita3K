@@ -4,6 +4,14 @@
 [![Release](https://img.shields.io/github/v/release/Vita3K/Vita3K-builds?include_prereleases)](https://github.com/Vita3K/Vita3K/releases)
 [![Vita3K discord server](https://img.shields.io/discord/408916678911459329?color=5865F2&label=Vita3K%20&logo=discord&logoColor=white)](https://discord.gg/6aGwQzh)
 
+> **This fork adds online play through community servers** (this branch, `online`).
+> Settings > Network gets **NP Server** (NP Matching2 rooms and room messages through
+> [vita-np-server](https://github.com/Nio03/vita-np-server)) and **HTTP Redirect** (an app's HTTP and HTTPS
+> requests to a community server, best set in the app's custom config), and the NP terms-of-use dialog works.
+> First game online again: Uncharted: Fight for Fortune, see
+> [fight-for-fortune-revival](https://github.com/Nio03/fight-for-fortune-revival).
+> Everything else is upstream Vita3K. Not affiliated with the Vita3K team.
+
 ## Introduction
 
 Vita3K is an experimental PlayStation Vita emulator for Windows, Linux, macOS and Android.
