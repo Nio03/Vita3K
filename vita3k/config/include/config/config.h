@@ -204,6 +204,7 @@ using PhysicalKeyCode = input::PhysicalKeyCode;
     code(uint64_t, "current-ime-lang", 4, current_ime_lang)                                             \
     code(int, "psn-signed-in", false, psn_signed_in)                                                    \
     code(std::string, "np-server", std::string{}, np_server)                                            \
+    code(std::string, "http-redirect", std::string{}, http_redirect)                                    \
     code(bool, "http-enable", true, http_enable)                                                        \
     code(int, "http-timeout-attempts", 50, http_timeout_attempts)                                       \
     code(int, "http-timeout-sleep-ms", 100, http_timeout_sleep_ms)                                      \

@@ -236,6 +236,8 @@ struct SceConnection {
     SceBool keepAlive;
     bool isSecure;
     int sockfd;
+    // Requests of this connection go to the HTTP redirect server (no socket of its own)
+    bool redirected = false;
 };
 
 struct SceRequestResponse {

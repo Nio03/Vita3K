@@ -2561,6 +2561,20 @@ QGroupBox[flat=&quot;true&quot;]::title {
                      </property>
                     </widget>
                    </item>
+                   <item>
+                    <widget class="QLabel" name="label_http_redirect">
+                     <property name="text">
+                      <string>HTTP Redirect</string>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QLineEdit" name="http_redirect">
+                     <property name="placeholderText">
+                      <string>host:port (empty = off)</string>
+                     </property>
+                    </widget>
+                   </item>
                   </layout>
                  </widget>
                 </item>

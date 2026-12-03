@@ -89,6 +89,7 @@ public:
     QString screenshot_format;
     QString psn_signed_in;
     QString np_server;
+    QString http_redirect;
     QString http_enable;
     QString http_timeout_attempts;
     QString http_timeout_sleep;
