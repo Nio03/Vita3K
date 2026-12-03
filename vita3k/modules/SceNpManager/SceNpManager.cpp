@@ -17,6 +17,8 @@
 
 #include "SceNpManager.h"
 
+#include "../SceNpMatching2/SceNpMatching2.h"
+
 #include "util/types.h"
 
 #include <io/state.h>
@@ -46,6 +48,14 @@ enum SceNpManagerErrorCode : uint32_t {
     SCE_NP_MANAGER_ERROR_ID_NOT_AVAIL = 0x80550509
 };
 
+// Signed in, and ONLINE when an NP server is set (Settings > Network > NP Server): some games only
+// open their online modes in the ONLINE state.
+static SceNpServiceState np_service_state(EmuEnvState &emuenv) {
+    if (!emuenv.cfg.current_config.psn_signed_in)
+        return SCE_NP_SERVICE_STATE_SIGNED_OUT;
+    return emuenv.cfg.current_config.np_server.empty() ? SCE_NP_SERVICE_STATE_SIGNED_IN : SCE_NP_SERVICE_STATE_ONLINE;
+}
+
 EXPORT(int, sceNpAuthAbortOAuthRequest) {
     TRACY_FUNC(sceNpAuthAbortOAuthRequest);
     return UNIMPLEMENTED();
@@ -70,7 +80,7 @@ EXPORT(int, sceNpCheckCallback) {
     TRACY_FUNC(sceNpCheckCallback);
 
     const ThreadStateRef thread = emuenv.kernel.get_thread(thread_id);
-    const SceNpServiceState state = emuenv.cfg.current_config.psn_signed_in ? SCE_NP_SERVICE_STATE_SIGNED_IN : SCE_NP_SERVICE_STATE_SIGNED_OUT;
+    const SceNpServiceState state = np_service_state(emuenv);
     for (auto &[_, np_callback] : emuenv.np.cbs) {
         thread->call_guest(np_callback.pc, { static_cast<uint32_t>(state), 0, np_callback.data });
     }
@@ -100,12 +110,14 @@ EXPORT(int, sceNpCheckCallback) {
         thread->call_guest(request.ticket_cb, { static_cast<uint32_t>(id), 1, request.cb_arg });
     }
 
+    np_matching2_dispatch_callbacks(emuenv, thread_id);
+
     return STUBBED("Stub");
 }
 
 EXPORT(int, sceNpGetServiceState, SceNpServiceState *state) {
     TRACY_FUNC(sceNpGetServiceState, state);
-    *state = emuenv.cfg.current_config.psn_signed_in ? SCE_NP_SERVICE_STATE_SIGNED_IN : SCE_NP_SERVICE_STATE_SIGNED_OUT;
+    *state = np_service_state(emuenv);
 
     return STUBBED("Stub");
 }

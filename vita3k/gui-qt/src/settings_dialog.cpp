@@ -533,6 +533,7 @@ void SettingsDialog::load_config() {
     }
 
     m_ui->psn_signed_in->setChecked(m_config.psn_signed_in);
+    m_ui->np_server->setText(QString::fromStdString(m_config.np_server));
     m_ui->http_enable->setChecked(emuenv.cfg.http_enable);
     m_ui->http_timeout_attempts->setValue(emuenv.cfg.http_timeout_attempts);
     m_ui->http_timeout_sleep->setValue(emuenv.cfg.http_timeout_sleep_ms);
@@ -699,6 +700,7 @@ void SettingsDialog::build_desired_config(Config &desired) const {
         current.ime_langs.push_back(0x00000004ULL); // English (US)
 
     current.psn_signed_in = m_ui->psn_signed_in->isChecked();
+    current.np_server = m_ui->np_server->text().trimmed().toStdString();
     desired.http_enable = m_ui->http_enable->isChecked();
     desired.http_timeout_attempts = m_ui->http_timeout_attempts->value();
     desired.http_timeout_sleep_ms = m_ui->http_timeout_sleep->value();
@@ -1300,6 +1302,8 @@ void SettingsDialog::setup_connections() {
         { m_ui->combo_stylesheets, tr("Stylesheet"), m_tooltips->gui_stylesheet },
         // Network
         { m_ui->psn_signed_in, tr("PSN Signed In"), m_tooltips->psn_signed_in },
+        { m_ui->label_np_server, tr("NP Server"), m_tooltips->np_server },
+        { m_ui->np_server, tr("NP Server"), m_tooltips->np_server },
         { m_ui->http_enable, tr("Enable HTTP Networking"), m_tooltips->http_enable },
         { m_ui->label_timeout_attempts, tr("Timeout Attempts"), m_tooltips->http_timeout_attempts },
         { m_ui->http_timeout_attempts, tr("Timeout Attempts"), m_tooltips->http_timeout_attempts },
@@ -1487,6 +1491,7 @@ void SettingsDialog::setup_dirty_tracking() {
         connect(slider, &QSlider::valueChanged, this, [this] { mark_dirty(); });
     for (auto *list : findChildren<QListWidget *>())
         connect(list, &QListWidget::itemChanged, this, [this] { mark_dirty(); });
+    connect(m_ui->np_server, &QLineEdit::textEdited, this, [this] { mark_dirty(); });
 }
 
 void SettingsDialog::update_gpu_visibility() {
