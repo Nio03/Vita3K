@@ -468,6 +468,9 @@ static constexpr auto auto_lle_module_names = {
 };
 
 bool is_lle_module(const std::string &module_name, EmuEnvState &emuenv) {
+    // The HTTP redirect is done in the HLE SceHttp (see SceHttp.cpp), so libhttp and libssl must not run LLE
+    if ((module_name == "libhttp" || module_name == "libssl") && !emuenv.cfg.current_config.http_redirect.empty())
+        return false;
     if (emuenv.cfg.current_config.modules_mode != ModulesMode::AUTOMATIC) {
         if (std::ranges::contains(emuenv.cfg.current_config.lle_modules, module_name))
             return true;

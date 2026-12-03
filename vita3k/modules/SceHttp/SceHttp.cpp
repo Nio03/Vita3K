@@ -32,6 +32,7 @@
 #include <sys/socket.h>
 #endif
 
+#include <io/state.h>
 #include <kernel/state.h>
 #include <net/state.h>
 #include <openssl/err.h>
@@ -46,6 +47,118 @@
 #include <thread>
 
 TRACY_MODULE_NAME(SceHttp);
+
+// HTTP redirect, for community servers that replace a game's shut-down servers. With Settings > Network >
+// HTTP Redirect set to host:port (usually per game), every http and https request goes as plain HTTP/1.1
+// to that server: same method, path, query, headers (Host stays the original host) and body, one
+// connection per request, plus X-Vita-Url (the original URL) and X-Vita-Npid (the user's online ID).
+// libhttp and libssl then run HLE (is_lle_module), so the game's requests reach these functions.
+static bool http_redirect_target(const std::string &target, std::string &host, std::string &port) {
+    if (target.empty())
+        return false;
+    const auto colon = target.rfind(':');
+    host = colon == std::string::npos ? target : target.substr(0, colon);
+    port = colon == std::string::npos ? "80" : target.substr(colon + 1);
+    return true;
+}
+
+static void http_redirect_close(int sockfd) {
+#ifdef _WIN32
+    closesocket(sockfd);
+#else
+    close(sockfd);
+#endif
+}
+
+// Sends the request to the redirect target and stores the whole response in req.res. Returns 0 or an SCE_HTTP_ERROR_*.
+static int http_redirect_send(SceRequest &req, const std::string &target, const std::string &npid, const char *postData, SceSize size) {
+    std::string host, port;
+    http_redirect_target(target, host, port);
+
+    const bool has_body = req.method == SCE_HTTP_METHOD_POST || req.method == SCE_HTTP_METHOD_PUT;
+    const std::string body = has_body && postData ? std::string(postData, size) : std::string();
+
+    std::string message = req.requestLine.substr(0, req.requestLine.rfind(' ')) + " HTTP/1.1\r\n";
+    for (const auto &[name, value] : req.headers) {
+        if (string_utils::toupper(name) != "CONNECTION" && string_utils::toupper(name) != "CONTENT-LENGTH")
+            message += name + ": " + value + "\r\n";
+    }
+    if (has_body)
+        message += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+    // The game sends no player identity of its own over HTTP: X-Vita-Npid tells the server which console this is
+    message += "X-Vita-Url: " + req.url + "\r\nX-Vita-Npid: " + npid + "\r\nConnection: close\r\n\r\n" + body;
+
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *result = nullptr;
+    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &result) != 0 || !result) {
+        LOG_ERROR("[HTTP redirect] cannot resolve {}:{}", host, port);
+        return SCE_HTTP_ERROR_RESOLVER_ENODNS;
+    }
+    const std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> result_guard(result, freeaddrinfo);
+
+    const int sockfd = static_cast<int>(socket(result->ai_family, result->ai_socktype, result->ai_protocol));
+    if (sockfd < 0)
+        return SCE_HTTP_ERROR_NETWORK;
+#ifdef _WIN32
+    const DWORD timeout_ms = 15000;
+    setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&timeout_ms), sizeof(timeout_ms));
+#else
+    const timeval timeout{ 15, 0 };
+    setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+#endif
+    if (connect(sockfd, result->ai_addr, static_cast<int>(result->ai_addrlen)) != 0) {
+        LOG_ERROR("[HTTP redirect] cannot connect to {}:{} for {}", host, port, req.url);
+        http_redirect_close(sockfd);
+        return SCE_HTTP_ERROR_NETWORK;
+    }
+
+    for (size_t sent = 0; sent < message.size();) {
+        const int bytes = send(sockfd, message.data() + sent, static_cast<int>(message.size() - sent), 0);
+        if (bytes <= 0) {
+            http_redirect_close(sockfd);
+            return SCE_HTTP_ERROR_NETWORK;
+        }
+        sent += bytes;
+    }
+
+    std::string response;
+    char buffer[8192];
+    for (;;) {
+        const int bytes = recv(sockfd, buffer, sizeof(buffer), 0);
+        if (bytes <= 0)
+            break;
+        response.append(buffer, bytes);
+    }
+    http_redirect_close(sockfd);
+
+    const auto header_end = response.find("\r\n\r\n");
+    if (header_end == std::string::npos) {
+        LOG_ERROR("[HTTP redirect] no response for {} ({} bytes)", req.url, response.size());
+        return SCE_HTTP_ERROR_TIMEOUT;
+    }
+
+    req.res = {};
+    if (!net_utils::parseResponse(response.substr(0, header_end), req.res))
+        return SCE_HTTP_ERROR_PARSE_HTTP_INVALID_RESPONSE;
+
+    const size_t body_offset = header_end + 4;
+    const size_t body_size = response.size() - body_offset;
+    if (req.res.headers.find("Content-Length") == req.res.headers.end() || req.res.contentLength > body_size) {
+        req.res.contentLength = body_size;
+        req.res.headers["Content-Length"] = std::to_string(body_size);
+    }
+
+    delete[] req.res.responseRaw;
+    req.res.responseRaw = new uint8_t[response.size() + 1]();
+    memcpy(req.res.responseRaw, response.data(), response.size());
+    req.res.body = req.res.responseRaw + body_offset;
+    req.res.responseRead = 0;
+
+    LOG_INFO("[HTTP redirect] {} {} ({} body bytes) -> {} ({} bytes)", req.requestLine.substr(0, req.requestLine.find(' ')), req.url, body.size(), req.res.statusCode, req.res.contentLength);
+    return 0;
+}
 
 template <>
 std::string to_debug_str<SceHttpAddHeaderMode>(const MemState &mem, SceHttpAddHeaderMode type) {
@@ -216,6 +329,15 @@ EXPORT(SceInt, sceHttpCreateConnectionWithURL, SceInt tmplId, const char *url, S
 
     int connId = emuenv.http.next_conn;
     emuenv.http.next_conn++;
+
+    std::string redirect_host, redirect_port;
+    if (http_redirect_target(emuenv.cfg.current_config.http_redirect, redirect_host, redirect_port)) {
+        SceConnection conn{ tmplId, urlStr, enableKeepalive, false, -1 };
+        conn.redirected = true;
+        emuenv.http.connections.emplace(connId, conn);
+        LOG_INFO("[HTTP redirect] connection {} {} -> {}:{}", connId, urlStr, redirect_host, redirect_port);
+        return connId;
+    }
 
     net_utils::parsedUrl parsed;
     auto parseRet = net_utils::parse_url(url, parsed);
@@ -579,11 +701,13 @@ EXPORT(SceInt, sceHttpDeleteConnection, SceInt connId) {
 
     if (connIt == emuenv.http.connections.end())
         return RET_ERROR(SCE_HTTP_ERROR_INVALID_ID);
+    if (!connIt->second.redirected) {
 #ifdef _WIN32
-    closesocket(connIt->second.sockfd);
+        closesocket(connIt->second.sockfd);
 #else
-    close(connIt->second.sockfd);
+        close(connIt->second.sockfd);
 #endif // _WIN32
+    }
 
     emuenv.http.connections.erase(connIt);
 
@@ -963,6 +1087,11 @@ EXPORT(SceInt, sceHttpSendRequest, SceInt reqId, const char *postData, SceSize s
     auto req = emuenv.http.requests.find(reqId);
     auto conn = emuenv.http.connections.find(req->second.connId);
     auto tmpl = emuenv.http.templates.find(conn->second.tmplId);
+
+    if (conn->second.redirected) {
+        const int ret = http_redirect_send(req->second, emuenv.cfg.current_config.http_redirect, emuenv.io.user_name, postData, size);
+        return ret ? RET_ERROR(ret) : 0;
+    }
 
     if (!emuenv.cfg.http_enable) {
         req->second.res.statusCode = 200;
